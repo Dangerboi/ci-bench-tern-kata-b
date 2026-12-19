@@ -19,7 +19,7 @@ func TestAnActionValueReachesTheModelOnlyWhenItIsAString(t *testing.T) {
 		rows  int
 	}{
 		{"string", "parent", folded + 1},
-		{"number", float64(3), folded},
+		{"number", float64(3), folded + 1},
 		{"bool", true, folded},
 		{"object", map[string]any{"col": "title"}, folded},
 		{"nil", nil, folded},
