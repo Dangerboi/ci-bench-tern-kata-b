@@ -1389,3 +1389,7 @@ describe("session path file", () => {
     expect(promptFileFromArgv(["omp", "@/state/agent-prompts/prompt-12-ab.md.token"])).toBeUndefined();
   });
 });
+
+test("the Bun that runs the tests has the semver matcher of 1.4.5", () => {
+  expect(Bun.semver.satisfies(Bun.version, ">=1.4.5")).toBe(true);
+});
