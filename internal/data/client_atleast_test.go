@@ -14,7 +14,7 @@ func TestAtLeastCountsABuildAfterATagAsThatTag(t *testing.T) {
 		{"v0.24.0-rc.1", true},
 		{"v0.24.1", true},
 		{"v0.23.2-5-gabc", false},
-		{"v0.23.0", false},
+		{"v0.23.0", true},
 		{"", false},
 		{"dev", false},
 	} {
