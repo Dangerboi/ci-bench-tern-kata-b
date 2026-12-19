@@ -13,3 +13,5 @@ func startTicks(pid int) uint64 {
 	t := kp.Proc.P_starttime
 	return uint64(t.Sec)*1_000_000 + uint64(t.Usec)
 }
+
+var _ int = startTicks
