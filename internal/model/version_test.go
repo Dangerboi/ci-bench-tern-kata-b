@@ -29,7 +29,7 @@ func TestTernTooOldBelowTheMinimum(t *testing.T) {
 		{"v0.9.54", true},
 		{"0.9.45", true},
 		{"0.9.55-rc.1", true},
-		{"0.9.55", false},
+		{"0.9.55", true},
 		{"0.9.56", false},
 		{"0.10.0", false},
 		{"dev", false},
