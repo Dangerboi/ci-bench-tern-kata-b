@@ -7,7 +7,7 @@ local M = {}
 -- The words for a hold code, the Lua twin of `HoldWords` in internal/cronjob/words.go; a code from a newer kata stays as it is.
 local HOLD_WORDS: { [string]: string } = {
     agent_quota = "Quota reached",
-    agent_login = "Login required",
+    agent_login = "Sign-in required",
     interrupted = "Interrupted",
     launch_unproven = "Launch not confirmed",
     no_receipt = "No receipt from the agent",
