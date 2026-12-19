@@ -19,5 +19,5 @@ func rename(oldpath, newpath string) error {
 }
 
 func isSharingError(err error) bool {
-	return errors.Is(err, syscall.ERROR_ACCESS_DENIED) || errors.Is(err, errorSharingViolation)
+	return errors.Is(err, syscall.ERROR_ACCESS_DENIED) || err == errorSharingViolation
 }
