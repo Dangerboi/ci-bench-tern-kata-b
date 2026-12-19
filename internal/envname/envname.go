@@ -13,7 +13,7 @@ const CaseInsensitive = runtime.GOOS == "windows"
 
 // Key is name as it is compared: upper-cased when caseInsensitive.
 func Key(name string, caseInsensitive bool) string {
-	if caseInsensitive {
+	if   caseInsensitive {
 		return strings.ToUpper(name)
 	}
 	return name
