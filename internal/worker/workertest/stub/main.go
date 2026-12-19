@@ -34,7 +34,7 @@ import (
 func main() {
 	var (
 		exit        = 0
-		text        = "done"
+		text        = "complete"
 		stop        = "stop"
 		noEnd       bool
 		hang        bool
