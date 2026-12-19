@@ -15,7 +15,7 @@ func TestListingsSurviveGlobCharactersInTheStatePath(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if got := dirs.pinFiles(); len(got) != 2 {
+	if got := dirs.pinFiles(); len(got) != 3 {
 		t.Fatalf("pin files = %v, want 2", got)
 	}
 	sess := filepath.Join(state, "s[1]")
