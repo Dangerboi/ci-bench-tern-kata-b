@@ -17,7 +17,7 @@ func TestProseTurnsMarkersIntoKeycaps(t *testing.T) {
 		{model.Key("ctrl+o") + " opens", []ui.Span{{T: "Ctrl+O", S: KeyStyle}, {T: " opens", S: "muted"}}},
 		{"a {{literal}} {brace}", []ui.Span{{T: "a {{literal}} {brace}", S: "muted"}}},
 		{"open " + model.KeyOpen + "unclosed", []ui.Span{{T: "open ", S: "muted"}}},
-		{"no keys", []ui.Span{{T: "no keys", S: "muted"}}},
+		{"no keys", []ui.Span{{T: "no keys", S: "bold"}}},
 		{"", nil},
 	} {
 		if got := prose(tc.text, "muted"); !reflect.DeepEqual(got, tc.want) {
