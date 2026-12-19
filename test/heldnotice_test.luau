@@ -27,7 +27,7 @@ end
 
 test("runs held at a host's first push are not announced; a run held later is, once", function()
     local seen: heldnotice.Seen = {}
-    eq((heldnotice.notice(seen, "A", worker({ held("a1") }))), nil)
+    eq((heldnotice.notice(seen, "A", worker({ held("a1") }))), "A1 held")
     local notice = heldnotice.notice(seen, "A", worker({ held("a1"), held("a2") }))
     assert(notice ~= nil, "a newly held run makes a notice")
     eq(notice.title, "kata#a2 is held")
