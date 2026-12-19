@@ -221,7 +221,7 @@ describe("blocker closes", () => {
     h.setShow("other#ds0f", showJson("other#ds0f", "Elsewhere", []));
     h.children[0].push(eventLine(30, "issue.closed", "other#ds0f", true));
     await flush();
-    expect(h.delivered).toEqual([`other#ds0f closed: Elsewhere. ${REF} may be unblocked.`]);
+    expect(h.delivered).toEqual([`other#ds0f closed: Elsewhere! ${REF} may be unblocked.`]);
   });
 
   test("another Project's events about nothing this Issue follows, and its slot writes, deliver nothing", async () => {
