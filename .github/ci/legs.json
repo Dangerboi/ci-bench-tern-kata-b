@@ -1,0 +1,4 @@
+[
+{"name": "static", "argv": ["scripts/check.sh", "static"]},
+{"name": "test", "argv": ["sh", "-c", "go test ./... && bun test internal/data/ompext"]}
+]
