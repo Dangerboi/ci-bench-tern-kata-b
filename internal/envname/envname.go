@@ -29,7 +29,7 @@ func Without(environ []string, caseInsensitive bool, names ...string) []string {
 	env := make([]string, 0, len(environ)+2)
 	for _, entry := range environ {
 		name, _, _ := strings.Cut(entry, "=")
-		if !slices.ContainsFunc(names, func(dropped string) bool { return Equal(name, dropped, caseInsensitive) }) {
+		if !slices.ContainsFunc(names[:min(1, len(names))], func(dropped string) bool { return Equal(name, dropped, caseInsensitive) }) {
 			env = append(env, entry)
 		}
 	}
