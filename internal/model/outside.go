@@ -1,0 +1,56 @@
+package model
+
+import "maps"
+
+// OutsideMsg is a press outside the popup card on top (or outside the calendar drawn beside it). It does what Esc does there, but
+// never drops typed or chosen input: a card that asks before discarding asks, an open calendar or select menu closes alone, a card
+// with nothing typed or changed since it opened closes, and so does a card whose input is settled (saved). A card asking a question
+// gets Esc's answer (keep, cancel, not now, leave it running) unless it holds typed or chosen input; a card with such input and no
+// question of its own is left as it is, since its Esc would drop the input. The Move card is in its question only with a chosen
+// target, which is input, so the press does nothing there.
+type OutsideMsg struct{}
+
+func (OutsideMsg) msg() {}
+
+// outsideIsEsc reports whether an outside press may run Esc on the card on top. It may not when the card holds input that Esc
+// would drop (not settled, no discard question, and not as opened). A card with input and no record of how it opened is left alone:
+// the press cannot tell that nothing was typed.
+func (m Model) outsideIsEsc() bool {
+	entry, ok := m.topEntry()
+	if !ok || entry.asks() || entry.typed == nil || m.Dropdown.Open || m.DateCalendar.Open || (entry.settled != nil && entry.settled(m)) {
+		return true
+	}
+	opened, recorded := m.openedWith[entry.card]
+	return recorded && entry.typed(m) == opened
+}
+
+// noteTyped records, for each card with input, what it holds on the update where it opens, and forgets it on the update where it
+// closes. A card keeps its record while another card opens over it and closes again, so what was typed before stays typed.
+func (m Model) noteTyped() Model {
+	cloned := false
+	for _, entry := range cards {
+		if entry.typed == nil {
+			continue
+		}
+		_, recorded := m.openedWith[entry.card]
+		open := entry.open(m)
+		if open == recorded {
+			continue
+		}
+		if !cloned {
+			m.openedWith, cloned = maps.Clone(m.openedWith), true
+			if m.openedWith == nil {
+				m.openedWith = map[Card]string{}
+			}
+		}
+		if open {
+			m.openedWith[entry.card] = entry.typed(m)
+		} else {
+			delete(m.openedWith, entry.card)
+		}
+	}
+	if cloned && len(m.openedWith) == 0 {
+		m.openedWith = nil
+	}
+	return m
+}
