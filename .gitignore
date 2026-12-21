@@ -1,0 +1,13 @@
+.kata.local.toml
+/tern-kata
+.codegraph
+.kata.toml
+skills-lock.json
+.agents
+.notes/
+tern.d.luau
+/dist
+.omp/
+__pycache__/
+/cmd/tern-kata/tern-kata
+.dev-install.local
