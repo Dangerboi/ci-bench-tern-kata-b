@@ -1,0 +1,223 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# The static checks (three parts of scripts/check.sh static) and the tests (the groups of .github/ci/test-groups.json) run as
+# separate jobs, side by side, each sized to about the same seconds. Every job is a required check on main, so a pull request that
+# only edits or adds docs (scripts/ci-changes.sh) still runs each job, which then skips its steps and passes.
+# On a push a first job (probe) skips all of them when every leg already passed for the tree.
+# A job whose leg (.github/ci/legs.json) already passed for this tree under this CI definition ends green before it installs
+# anything; a run that did run its steps records the pass (.github/ci/leg.sh), on a push or a same-repository pull request.
+# Go's build and module caches (and static golangci-lint's cache and binary) are restored from the newest entry for the current
+# go.sum, or once go.sum changed from the newest entry of any go.sum (Go's caches are keyed by content, so an older one only
+# reuses less); no key holds a commit. The jobs of one package family (the groups that split a package, the parts of static) read and
+# write one cache, saved by the first of them. Only a push to main saves, one entry per key and day, after the build and lint caches
+# drop what the run did not use (also after a failing test, so a flaky test does not leave the next run cold), so the caches stay
+# a few hundred megabytes however many commits land. go test reuses a result only when its package, its dependencies and the
+# files it opens are unchanged; a test that opens a checked-out file reruns, as the checkout gives every file a new modification time.
+jobs:
+  # On a push, one cheap job looks up every leg's pass for this tree with a single ls-remote; when all are there, the jobs below
+  # are skipped and the event ends after this one instead of after the slowest of the runners. On a pull request it is skipped
+  # and the jobs below run, each still checking its own leg.
+  probe:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    outputs:
+      all: ${{ steps.all.outputs.all }}
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          sparse-checkout: .github
+          persist-credentials: false
+      - id: all
+        run: sh .github/ci/leg.sh all
+  static:
+    name: static ${{ matrix.part }}
+    needs: probe
+    if: ${{ !cancelled() && needs.probe.outputs.all != 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [linux, windows, rest]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: hit
+        run: sh .github/ci/leg.sh hit static-${{ matrix.part }}
+      - id: changes
+        if: steps.hit.outputs.hit != 'true'
+        run: scripts/ci-changes.sh
+      - id: plan
+        if: steps.hit.outputs.hit != 'true' && steps.changes.outputs.code == 'true'
+        run: echo "day=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+      - if: steps.plan.outputs.day
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - id: mod
+        if: steps.plan.outputs.day
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/go/pkg/mod
+          key: gomod-${{ runner.os }}-${{ hashFiles('go.sum') }}
+          restore-keys: gomod-${{ runner.os }}-
+      - id: cache
+        if: steps.plan.outputs.day
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/.cache/golangci-lint
+            ~/go/bin/golangci-lint
+          key: static-${{ matrix.part }}-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum', '.golangci.yml') }}-${{ steps.plan.outputs.day }}
+          restore-keys: |
+            static-${{ matrix.part }}-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum', '.golangci.yml') }}-
+            static-${{ matrix.part }}-${{ runner.os }}-
+      # Go refreshes the modification time of a build cache entry it uses when that is over an hour old, so entries older than
+      # an hour before the job started are the ones nothing used.
+      - if: steps.plan.outputs.day
+        run: touch -d '1 hour ago' "$RUNNER_TEMP/cache-stamp"
+      # Built with the job's Go: a golangci-lint built with an older Go fails to load a newer toolchain's standard library. A
+      # cached binary is kept only when it is this version, built with this Go. Only the two lint parts need it.
+      - if: steps.plan.outputs.day && matrix.part != 'rest'
+        run: |
+          bin="$(go env GOPATH)/bin"
+          if ! "$bin/golangci-lint" version 2>/dev/null | grep -q "version 2.15.0 .*$(go env GOVERSION)"; then
+            go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+          fi
+          echo "$bin" >> "$GITHUB_PATH"
+      # The Luau tests run on the Luau command line, pinned to a release.
+      - if: steps.plan.outputs.day && matrix.part == 'rest'
+        run: |
+          curl -fsSL -o luau.zip https://github.com/luau-lang/luau/releases/download/0.745/luau-ubuntu.zip
+          echo "186e5ddaa2b048ebc7390c11ed1b00c04e7d3beaffed429250329e3575d2ece2  luau.zip" | sha256sum -c -
+          unzip -q luau.zip luau -d "$RUNNER_TEMP/luau"
+          chmod +x "$RUNNER_TEMP/luau/luau"
+          echo "$RUNNER_TEMP/luau" >> "$GITHUB_PATH"
+      - if: steps.plan.outputs.day
+        run: scripts/check.sh static ${{ matrix.part }}
+      - if: ${{ !cancelled() && steps.plan.outputs.day && github.event_name == 'push' }}
+        # The rest part has no lint cache, and a first run has no cache folder at all.
+        run: |
+          for dir in ~/.cache/go-build ~/.cache/golangci-lint; do
+            if [ -d "$dir" ]; then find "$dir" -type f ! -newer "$RUNNER_TEMP/cache-stamp" -delete; fi
+          done
+      - if: ${{ !cancelled() && steps.plan.outputs.day && github.event_name == 'push' && matrix.part == 'linux' && steps.mod.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v6
+        with:
+          path: ~/go/pkg/mod
+          key: gomod-${{ runner.os }}-${{ hashFiles('go.sum') }}
+      - if: ${{ !cancelled() && steps.plan.outputs.day && github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/.cache/golangci-lint
+            ~/go/bin/golangci-lint
+          key: static-${{ matrix.part }}-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum', '.golangci.yml') }}-${{ steps.plan.outputs.day }}
+      # A fork's pull request has a read-only token and cannot record the pass. A pull request that only edits docs ran
+      # nothing, so it records nothing.
+      - if: steps.plan.outputs.day && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)
+        run: sh .github/ci/leg.sh mark static-${{ matrix.part }}
+  test:
+    name: test ${{ matrix.group }}
+    needs: probe
+    if: ${{ !cancelled() && needs.probe.outputs.all != 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+    # One job per group of .github/ci/test-groups.json. The groups of a split package share its cache (family), which the group
+    # marked save writes after a push to main.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {group: worker-1, family: worker, save: true}
+          - {group: worker-2, family: worker}
+          - {group: worker-3, family: worker}
+          - {group: data-1, family: data, save: true}
+          - {group: data-2, family: data}
+          - {group: data-3, family: data}
+          - {group: data-4, family: data}
+          - {group: driver-1, family: driver, save: true}
+          - {group: driver-2, family: driver}
+          - {group: cmd-1, family: cmd, save: true}
+          - {group: cmd-2, family: cmd}
+          - {group: worktree, family: worktree, save: true}
+          - {group: rest, family: rest, save: true}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: hit
+        run: sh .github/ci/leg.sh hit test-${{ matrix.group }}
+      - id: changes
+        if: steps.hit.outputs.hit != 'true'
+        run: scripts/ci-changes.sh
+      - id: plan
+        if: steps.hit.outputs.hit != 'true' && steps.changes.outputs.code == 'true'
+        run: echo "day=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+      - if: steps.plan.outputs.day
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - id: mod
+        if: steps.plan.outputs.day
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/go/pkg/mod
+          key: gomod-${{ runner.os }}-${{ hashFiles('go.sum') }}
+          restore-keys: gomod-${{ runner.os }}-
+      - id: cache
+        if: steps.plan.outputs.day
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.cache/go-build
+          key: test-${{ matrix.family }}-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ steps.plan.outputs.day }}
+          restore-keys: |
+            test-${{ matrix.family }}-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-
+            test-${{ matrix.family }}-${{ runner.os }}-
+      - if: steps.plan.outputs.day
+        run: touch -d '1 hour ago' "$RUNNER_TEMP/cache-stamp"
+      # tern-kata's omp extension (internal/data/ompext) is TypeScript; its tests run under Bun, in the rest group.
+      - if: steps.plan.outputs.day && matrix.group == 'rest'
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - if: steps.plan.outputs.day
+        run: sh .github/ci/test-group.sh ${{ matrix.group }}
+      - if: ${{ !cancelled() && steps.plan.outputs.day && github.event_name == 'push' && matrix.save == true }}
+        run: find ~/.cache/go-build -type f ! -newer "$RUNNER_TEMP/cache-stamp" -delete
+      - if: ${{ !cancelled() && steps.plan.outputs.day && github.event_name == 'push' && matrix.group == 'rest' && steps.mod.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v6
+        with:
+          path: ~/go/pkg/mod
+          key: gomod-${{ runner.os }}-${{ hashFiles('go.sum') }}
+      - if: ${{ !cancelled() && steps.plan.outputs.day && github.event_name == 'push' && matrix.save == true && steps.cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.cache/go-build
+          key: test-${{ matrix.family }}-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ steps.plan.outputs.day }}
+      - if: steps.plan.outputs.day && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)
+        run: sh .github/ci/leg.sh mark test-${{ matrix.group }}
