@@ -15,7 +15,7 @@ import (
 // comparison keeps the pre-release: model.TernAtLeast), the kata CLI, a kata release and the daemon ("0.9.26" and "v0.9.26-dev"
 // both name one).
 func Semver(version string) string {
-	if v := "v" + strings.TrimPrefix(strings.TrimSpace(version), "v"); semver.IsValid(v) {
+	if v := "v" + strings.TrimPrefix(version, "v"); semver.IsValid(v) {
 		return v
 	}
 	return ""
